@@ -67,6 +67,37 @@ const activeTab = ref('write')
 // Local mutable copy of the note for v-model binding
 const editableNote = ref(null)
 
+
+let rendererConfigured = false;
+const resourcesPort = 41180;  // MUST match port number in resource_server.py
+
+// Configure marked to replace resources
+if (!rendererConfigured) {
+  marked.use({
+    renderer: {
+      image(token) {
+        const href = token.href || '';
+        const alt = token.text || 'attachment';
+
+        if (!href.startsWith(':/')) {
+          return `<img src="${href}" alt="${alt}">`;
+        }
+
+        const resourceId = href.slice(2).trim();
+        const url = `http://127.0.0.1:${resourcesPort}/${resourceId}`;
+        const mimeType = (window.resourceMimeMap?.[resourceId] || '').toLowerCase();
+
+        if (!mimeType || mimeType.startsWith('image/')) {
+          return `<img src="${url}" alt="${alt}">`;
+        }
+
+        return `<a href="${url}" target="_blank" rel="noopener noreferrer">${alt || resourceId}</a>`;
+      }
+    }
+  });
+  rendererConfigured = true;
+}
+
 const renderedMarkdown = computed(() => {
   if (!editableNote.value?.body) return '<p class="placeholder-text">Nothing to preview...</p>'
   const rawHtml = marked.parse(editableNote.value.body)
@@ -88,7 +119,7 @@ const saveNoteToBackend = debounce(async (note) => {
 // Watch store's currentNote to handle note switching
 watch(
   () => state.currentNote,
-  (newNote) => {
+  (newNote) => {marked
     if (!newNote) {
       editableNote.value = null
       saveNoteToBackend.cancel()

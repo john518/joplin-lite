@@ -21,6 +21,7 @@ from joplin_lite.api import Api
 from joplin_lite.platforms import setup_window_features
 
 from joplin_lite.joplin_server import start_server, wait_for_server, get_api_credentials
+from joplin_lite.resource_server import start_resource_server
 
 
 def get_target_window_size(scale=0.8):
@@ -46,6 +47,9 @@ def main() -> int:
         level=log_level,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     )
+
+    # Start the background server pointing to Joplin resources directory
+    start_resource_server()
 
     # Start the joplin data/api server
     joplin_port, joplin_token = get_api_credentials()
