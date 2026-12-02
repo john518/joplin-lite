@@ -266,6 +266,53 @@ class Api:
             "data": response.data,
         }
 
+    def search_notes(
+        self, query: str, notebook_id: str = "all", page: int = 1, limit: int = 50
+    ) -> dict:
+        """Searches notes via the Joplin Data API, optionally scoped to a notebook."""
+        cleaned_query = query.strip()
+        if not cleaned_query:
+            return asdict(NotesObject(success=True, items=[], has_more=False))
+
+        search_query = cleaned_query
+        if notebook_id and notebook_id != "all":
+            search_query = f'{cleaned_query} notebook:"{notebook_id}"'
+
+        params = {
+            "query": search_query,
+            "type": "note",
+            "fields": "id,title,parent_id,updated_time",
+            "page": page,
+            "limit": limit,
+        }
+
+        response = self.request(HttpMethod.GET, "search", params=params)
+
+        if response.err_data:
+            logger.error(
+                f"Returning {response.err_data=} for search query={cleaned_query!r}, notebook={notebook_id}"
+            )
+            return asdict(
+                NotesObject(
+                    success=False,
+                    items=[],
+                    has_more=False,
+                    error_data=response.err_data,
+                )
+            )
+
+        data = response.data or {}
+        items = data.get("items", [])
+        logger.debug(
+            f"Returning {len(items)} search items for query={cleaned_query!r}, notebook={notebook_id}"
+        )
+        return asdict(
+            NotesObject(
+                success=True,
+                items=items,
+                has_more=data.get("has_more", False),
+            )
+        )
 
     # Synchronization methods
     def trigger_sync(self) -> dict:
