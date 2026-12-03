@@ -57,6 +57,7 @@ class Api:
         self.port = port
         self.token = token
         self.base_url = f"http://localhost:{port}"
+        self._notebook_title_cache: dict[str, str] = {}
 
         # Initialize sync manager instance
         self.sync_manager = SyncManager()
@@ -95,6 +96,7 @@ class Api:
         headers = {"Content-Type": "application/json"}
         body = json.dumps(data).encode("utf-8") if data is not None else None
 
+        logger.debug(f"Joplin API request {url=}")
         req = urllib.request.Request(url, data=body, headers=headers, method=method.upper())
 
         try:
@@ -266,10 +268,82 @@ class Api:
             "data": response.data,
         }
 
+    def _get_notebook_title(self, notebook_id: str) -> str | None:
+        """Resolves a notebook ID to its title, caching lookups for the session."""
+        if notebook_id in self._notebook_title_cache:
+            return self._notebook_title_cache[notebook_id]
+
+        response = self.request(
+            HttpMethod.GET,
+            f"folders/{notebook_id}",
+            params={"fields": "id,title"},
+        )
+        if response.err_data or not isinstance(response.data, dict):
+            logger.warning(
+                f"Could not resolve notebook title for id={notebook_id!r}: {response.err_data}"
+            )
+            return None
+
+        title = response.data.get("title")
+        if title:
+            self._notebook_title_cache[notebook_id] = title
+        return title
+
+    def search_notes(
+        self, query: str, notebook_id: str = "all", page: int = 1, limit: int = 50
+    ) -> dict:
+        """Searches notes via the Joplin Data API, optionally scoped to a notebook."""
+        cleaned_query = query.strip()
+        if not cleaned_query:
+            return asdict(NotesObject(success=True, items=[], has_more=False))
+
+        search_query = cleaned_query
+        if notebook_id and notebook_id != "all":
+            title = self._get_notebook_title(notebook_id)
+            if title:
+                escaped_title = title.replace('"', '\\"')
+                search_query = f'{cleaned_query} notebook:"{escaped_title}"'
+
+        params = {
+            "query": search_query,
+            "type": "note",
+            "fields": "id,title,parent_id,updated_time",
+            "page": page,
+            "limit": limit,
+        }
+
+        response = self.request(HttpMethod.GET, "search", params=params)
+
+        if response.err_data:
+            logger.error(
+                f"Returning {response.err_data=} for search query={cleaned_query!r}, notebook={notebook_id}"
+            )
+            return asdict(
+                NotesObject(
+                    success=False,
+                    items=[],
+                    has_more=False,
+                    error_data=response.err_data,
+                )
+            )
+
+        data = response.data or {}
+        items = data.get("items", [])
+        logger.debug(
+            f"Returning {len(items)} search items for query={cleaned_query!r}, notebook={notebook_id}"
+        )
+        return asdict(
+            NotesObject(
+                success=True,
+                items=items,
+                has_more=data.get("has_more", False),
+            )
+        )
 
     # Synchronization methods
     def trigger_sync(self) -> dict:
         """Expose sync trigger to JavaScript frontend via pywebview."""
+        self._notebook_title_cache.clear()
         return self.sync_manager.trigger_sync()
 
     def get_sync_status(self) -> dict:
