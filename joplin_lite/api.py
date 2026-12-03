@@ -343,6 +343,7 @@ class Api:
     # Synchronization methods
     def trigger_sync(self) -> dict:
         """Expose sync trigger to JavaScript frontend via pywebview."""
+        self._notebook_title_cache.clear()
         return self.sync_manager.trigger_sync()
 
     def get_sync_status(self) -> dict:
